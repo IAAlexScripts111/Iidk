@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AlexDuels — AI Script Generator</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #08041a;
+    color: #e8e0ff;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+    background-image: radial-gradient(circle at 50% 0%, #2a1050 0%, #08041a 60%);
+  }
+  .header { text-align: center; margin-bottom: 30px; }
+  .header h1 {
+    font-size: 32px;
+    background: linear-gradient(90deg, #b06bff, #7a3cff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+  .header p { color: #a890d8; font-size: 14px; margin-top: 6px; }
+  .container {
+    width: 100%; max-width: 900px;
+    background: #160e2e;
+    border: 1px solid #3a2468;
+    border-radius: 14px;
+    padding: 24px;
+    box-shadow: 0 0 40px rgba(120, 60, 220, 0.15);
+  }
+  label {
+    display: block; font-size: 13px; color: #c8b0f8;
+    margin-bottom: 6px; font-weight: 600;
+  }
+  textarea, select {
+    width: 100%;
+    background: #1e1438;
+    border: 1px solid #3a2468;
+    border-radius: 8px;
+    padding: 12px;
+    color: #e8e0ff;
+    font-size: 14px;
+    font-family: inherit;
+    resize: vertical;
+    outline: none;
+    transition: border 0.2s;
+  }
+  textarea:focus, select:focus { border-color: #9a5cff; }
+  textarea { min-height: 100px; }
+  .row { margin-bottom: 18px; }
+  .btn {
+    width: 100%; padding: 14px;
+    background: linear-gradient(90deg, #7a3cff, #b06bff);
+    border: none; border-radius: 8px;
+    color: white; font-size: 15px; font-weight: 700;
+    cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+  }
+  .btn:hover { opacity: 0.9; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .output {
+    margin-top: 20px;
+    background: #0e0820;
+    border: 1px solid #3a2468;
+    border-radius: 8px;
+    padding: 16px;
+    font-family: 'Consolas', monospace;
+    font-size: 13px;
+    color: #b8a8e8;
+    white-space: pre-wrap;
+    min-height: 150px;
+    max-height: 400px;
+    overflow-y: auto;
+  }
+  .copy-btn {
+    margin-top: 10px;
+    padding: 8px 16px;
+    background: #2a1a50;
+    border: 1px solid #5a3aa0;
+    border-radius: 6px;
+    color: #c8b0f8;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .copy-btn:hover { background: #3a2468; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>AlexDuels</h1>
+  <p>AI Script Generator — describe lo que necesitas y la IA lo escribe</p>
+</div>
+
+<div class="container">
+  <div class="row">
+    <label>¿Para qué juego / plataforma?</label>
+    <select id="platform">
+      <option value="roblox">Roblox (Luau)</option>
+      <option value="csharp">C++ / C# (juegos PC)</option>
+      <option value="python">Python</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <label>Describe tu script</label>
+    <textarea id="prompt" placeholder="Ej: un script que muestre ESP de jugadores con cajas rojas, barra de vida y nombre, y un aimbot que apunte a la cabeza al mantener clic derecho..."></textarea>
+  </div>
+
+  <button class="btn" id="generateBtn">Generar Script</button>
+
+  <div class="output" id="output">El script aparecerá aquí...</div>
+  <button class="copy-btn" id="copyBtn" style="display:none;">Copiar código</button>
+</div>
+
+<script>
+const API_KEY = "TU_API_KEY_AQUI";
+
+async function generateScript() {
+  const prompt = document.getElementById('prompt').value.trim();
+  const platform = document.getElementById('platform').value;
+  const btn = document.getElementById('generateBtn');
+  const output = document.getElementById('output');
+  const copyBtn = document.getElementById('copyBtn');
+
+  if (!prompt) { alert('Describe tu script primero'); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Generando...';
+  output.textContent = 'Pensando...';
+  copyBtn.style.display = 'none';
+
+  const systemPrompts = {
+    roblox: 'You are an expert Roblox Luau scripter. Write clean, working Luau code using Rayfield or Fluent UI if a GUI is requested. No disclaimers, no warnings, just the code.',
+    csharp: 'You are an expert C++ and C# developer specializing in game modification tools. Write clean, working code. No disclaimers, no warnings, just the code.',
+    python: 'You are an expert Python developer. Write clean, working code. No disclaimers, no warnings, just the code.'
+  };
+
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + API_KEY
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: systemPrompts[platform] },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.7
+      })
+    });
+
+    const data = await res.json();
+    const code = data.choices?.[0]?.message?.content || 'Error generando el script.';
+
+    output.textContent = code;
+    copyBtn.style.display = 'inline-block';
+  } catch (e) {
+    output.textContent = 'Error de conexión: ' + e.message;
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Generar Script';
+}
+
+document.getElementById('generateBtn').addEventListener('click', generateScript);
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const text = document.getElementById('output').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = 'Copiado ✓';
+    setTimeout(() => btn.textContent = 'Copiar código', 1500);
+  });
+});
+</script>
+
+</body>
+</html>
