@@ -39,7 +39,7 @@
     display: block; font-size: 13px; color: #c8b0f8;
     margin-bottom: 6px; font-weight: 600;
   }
-  textarea, select {
+  textarea, select, input {
     width: 100%;
     background: #1e1438;
     border: 1px solid #3a2468;
@@ -52,7 +52,7 @@
     outline: none;
     transition: border 0.2s;
   }
-  textarea:focus, select:focus { border-color: #9a5cff; }
+  textarea:focus, select:focus, input:focus { border-color: #9a5cff; }
   textarea { min-height: 100px; }
   .row { margin-bottom: 18px; }
   .btn {
@@ -90,6 +90,31 @@
     cursor: pointer;
   }
   .copy-btn:hover { background: #3a2468; }
+  .hint {
+    font-size: 11px;
+    color: #7a6aa8;
+    margin-top: 5px;
+  }
+  .key-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .key-btn {
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    color: #fff;
+    transition: opacity 0.2s;
+  }
+  .key-btn:hover { opacity: 0.8; }
+  .key-btn.groq { background: #f55036; }
+  .key-btn.gemini { background: #4285f4; }
+  .key-btn.claude { background: #d97757; }
+  .key-btn.openai { background: #10a37f; }
 </style>
 </head>
 <body>
@@ -100,6 +125,27 @@
 </div>
 
 <div class="container">
+  <div class="row">
+    <label>Tu API Key (se guarda solo en tu navegador)</label>
+    <input type="password" id="apiKey" placeholder="sk-... / gsk_... / AIza... / sk-ant-...">
+    <div class="key-buttons">
+      <a class="key-btn groq" href="https://console.groq.com/keys" target="_blank">Groq (gratis)</a>
+      <a class="key-btn gemini" href="https://aistudio.google.com/app/apikey" target="_blank">Gemini</a>
+      <a class="key-btn claude" href="https://platform.claude.com/keys/api-keys" target="_blank">Claude</a>
+      <a class="key-btn openai" href="https://platform.openai.com/api-keys" target="_blank">OpenAI</a>
+    </div>
+  </div>
+
+  <div class="row">
+    <label>Proveedor</label>
+    <select id="provider">
+      <option value="groq">Groq (gratis, rápido)</option>
+      <option value="gemini">Gemini (Google)</option>
+      <option value="claude">Claude (Anthropic)</option>
+      <option value="openai">OpenAI</option>
+    </select>
+  </div>
+
   <div class="row">
     <label>¿Para qué juego / plataforma?</label>
     <select id="platform">
@@ -121,15 +167,23 @@
 </div>
 
 <script>
-const API_KEY = "TU_API_KEY_AQUI";
+const apiKeyInput = document.getElementById('apiKey');
+const savedKey = localStorage.getItem('alexduels_key') || '';
+apiKeyInput.value = savedKey;
+apiKeyInput.addEventListener('input', () => {
+  localStorage.setItem('alexduels_key', apiKeyInput.value.trim());
+});
 
 async function generateScript() {
   const prompt = document.getElementById('prompt').value.trim();
   const platform = document.getElementById('platform').value;
+  const provider = document.getElementById('provider').value;
+  const apiKey = apiKeyInput.value.trim();
   const btn = document.getElementById('generateBtn');
   const output = document.getElementById('output');
   const copyBtn = document.getElementById('copyBtn');
 
+  if (!apiKey) { alert('Pega tu API key primero'); return; }
   if (!prompt) { alert('Describe tu script primero'); return; }
 
   btn.disabled = true;
@@ -143,30 +197,73 @@ async function generateScript() {
     python: 'You are an expert Python developer. Write clean, working code. No disclaimers, no warnings, just the code.'
   };
 
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + API_KEY
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: systemPrompts[platform] },
-          { role: 'user', content: prompt }
-        ],
-        temperature: 0.7
-      })
-    });
+  let code = '';
 
-    const data = await res.json();
-    const code = data.choices?.[0]?.message?.content || 'Error generando el script.';
+  try {
+    if (provider === 'gemini') {
+      const res = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + apiKey,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemPrompts[platform] }] },
+            contents: [{ parts: [{ text: prompt }] }]
+          })
+        }
+      );
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      code = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Error generando el script.';
+    } else if (provider === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-3-5-sonnet-latest',
+          max_tokens: 4096,
+          system: systemPrompts[platform],
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      code = data.content?.[0]?.text || 'Error generando el script.';
+    } else {
+      const cfg = {
+        groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile' },
+        openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' }
+      }[provider];
+
+      const res = await fetch(cfg.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + apiKey
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: systemPrompts[platform] },
+            { role: 'user', content: prompt }
+          ],
+          temperature: 0.7
+        })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      code = data.choices?.[0]?.message?.content || 'Error generando el script.';
+    }
 
     output.textContent = code;
     copyBtn.style.display = 'inline-block';
   } catch (e) {
-    output.textContent = 'Error de conexión: ' + e.message;
+    output.textContent = 'Error: ' + e.message;
   }
 
   btn.disabled = false;
